@@ -1862,3 +1862,74 @@ describe("Dialog in a document", { concurrent: false }, () => {
       assert.strictEqual(other.activeElement, app2.querySelector("#page"))
     }))
 })
+
+describe("popup scope", () => {
+  const Bumped = UiSchema.TaggedEnum({ Bumped: {} })
+  const Counter = Html.component({
+    name: "ScopeCounter",
+    model: Schema.Number,
+    message: Bumped
+  }).make({
+    init: () => 0,
+    update: { Bumped: ($) => $.model + 1 },
+    view: (h, count) => h.button.id("count").on("click", Bumped.Bumped()).children(String(count))
+  })
+  const Page = Html.component({
+    name: "PopupTogglePage",
+    props: Schema.Struct({ inPopup: Schema.Boolean }),
+    model: Schema.Null,
+    message: Schema.Never
+  }).make({
+    init: () => null,
+    update: ($) => $.model,
+    view: (h) =>
+      Dialog(h, {
+        key: "outer",
+        props: { open: true, modal: false },
+        view: (outer) => {
+          const box = h.div.class("box").children(
+            h.input.id("field"),
+            Counter(h, {}),
+            Dialog(h, {
+              key: "inner",
+              props: { open: true, modal: false },
+              view: (inner) =>
+                h.div(
+                  inner.portal(h.div)?.children(
+                    inner.backdrop(h.div.class("inner-backdrop")),
+                    inner.popup(h.div.class("inner")).children("Inner")
+                  )
+                )
+            })
+          )
+          return h.div(outer.portal(h.div)?.children(h.props.inPopup ? outer.popup(box) : box))
+        }
+      })
+  })
+
+  it.effect("toggling a popup part on a kept element keeps its input, focus and child state", () =>
+    Effect.gen(function*() {
+      for (const start of [false, true]) {
+        yield* Effect.scoped(Effect.gen(function*() {
+          const app = yield* container
+          const root = yield* BrowserHost.mountEffect(Page, { inPopup: start }, app)
+          yield* tick
+          const field = byId("field") as HTMLInputElement
+          field.value = "typed"
+          field.focus()
+          byId("count").click()
+          yield* tick
+          root.setProps({ inPopup: !start })
+          yield* tick
+          assert.strictEqual(byId("field"), field)
+          assert.strictEqual(field.value, "typed")
+          assert.strictEqual(document.activeElement, field)
+          assert.strictEqual(byId("count").textContent, "1")
+          const nested = !start
+          assert.strictEqual(app.querySelector(".inner")!.hasAttribute("data-nested"), nested)
+          assert.strictEqual(app.querySelector(".inner-backdrop") === null, nested)
+          assert.strictEqual(app.querySelector(".box")!.getAttribute("style"), nested ? "--nested-dialogs:1" : null)
+        }))
+      }
+    }))
+})

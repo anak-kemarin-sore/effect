@@ -48,6 +48,7 @@ const sharedOf = (tree: Kernel.Tree): Shared => {
     const work = tree.work
     tree.work = (idle) => work?.(idle) === true || run(made, idle)
     const told = tree.drawn
+    tree.rebind = rebindReader
     tree.drawn = (kept, drawn) => {
       told?.(kept, drawn)
       for (const reader of made.readers) {
@@ -171,6 +172,10 @@ const bindAll = (inst: Inst): boolean => {
  */
 export const rebind = (inst: Inst): void => {
   if (!inst.closed && bindAll(inst)) report(inst)
+}
+
+const rebindReader = (inst: Inst): void => {
+  if (inst.reading !== undefined) rebind(inst)
 }
 
 /** @internal */

@@ -332,6 +332,7 @@ export interface Tree {
     | undefined
   transitions?: Transitions | undefined
   shared?: unknown
+  rebind?: ((inst: Instance) => void) | undefined
   drew?: boolean | undefined
   holds?:
     | ((child: Instance, inst: Instance, view: View.Child<any, any>) => boolean)
@@ -385,7 +386,7 @@ export class Instance {
   declare readonly parent: Instance | undefined
   declare readonly at: Rec | undefined
   declare under: string | undefined
-  declare readonly scope: Scope | undefined
+  declare scope: Scope | undefined
   declare readonly depth: number
   declare props: unknown
   declare env: Env
@@ -514,6 +515,52 @@ const sameScopes = (
     if (a![i]!.owner !== b![j]!.owner) return false
     i++
     j++
+  }
+}
+
+const sameScopeChain = (
+  a: Scope | undefined,
+  b: Scope | undefined
+): boolean => {
+  while (a !== b) {
+    if (a === undefined || b === undefined || a.owner !== b.owner) return false
+    a = a.prev
+    b = b.prev
+  }
+  return true
+}
+
+// Moves a kept subtree under a new scope, so its readers find the owners above it now.
+const rebindInst = (inst: Instance, current: Scope | undefined): void => {
+  if (inst.closed || sameScopeChain(inst.scope, current)) return
+  inst.scope = current
+  inst.tree.rebind?.(inst)
+  if (inst.rendered !== undefined) rebindRecs([inst.rendered], current)
+  if (inst.placed !== undefined) {
+    for (const placed of inst.placed.values()) {
+      if (placed.rec.kids !== undefined) rebindRecs(placed.rec.kids, current)
+    }
+  }
+  if (inst.bound !== undefined) {
+    for (const entry of inst.bound.entries.values()) {
+      if (entry.inst !== undefined) rebindInst(entry.inst, current)
+    }
+  }
+}
+
+const rebindRecs = (recs: ReadonlyArray<Rec>, current: Scope | undefined): void => {
+  for (let index = 0; index < recs.length; index++) {
+    const rec = recs[index]!
+    const view = rec.v
+    if (view._tag === "Element") {
+      if (rec.kids !== undefined) rebindRecs(rec.kids, pushScopes(current, view.owned))
+    } else if (view._tag === "Child" && view.bound === undefined) {
+      // A child with kids is held: it takes its scope when it settles.
+      if (rec.kids !== undefined) {
+        heldScopes.set(rec, current)
+        rebindRecs(rec.kids, current)
+      } else rebindInst(rec.inst, current)
+    }
   }
 }
 
@@ -1729,7 +1776,7 @@ export const pairs = (
   switch (old._tag) {
     case "Element":
       return view._tag === "Element" && old.tag === view.tag &&
-        old.elementKey === view.elementKey && sameScopes(old.owned, view.owned)
+        old.elementKey === view.elementKey
     case "Text":
       return view._tag === "Text"
     case "Child":
@@ -1970,6 +2017,9 @@ const patchElement = (
       patchElement(inst, old, old.v as View.Element<any, any>, next)
     } else olds[0] = patch(inst, old, next)
   } else rec.kids = patchList(inst, node, olds, views, null, true)
+  if (rec.kids !== undefined && prev.owned !== view.owned && !sameScopes(prev.owned, view.owned)) {
+    rebindRecs(rec.kids, scope)
+  }
   scope = outerScope
   // After the children, so a select's value wins over its options'.
   if (

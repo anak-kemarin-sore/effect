@@ -3,7 +3,7 @@ import type * as Component from "../Component.ts"
 import * as View from "../View.ts"
 import { sharedEqual } from "./equal.ts"
 import * as Kernel from "./kernel.ts"
-import { keyOf, noReports, ownerValue, readsOf } from "./shared.ts"
+import { isScopedOwner, keyOf, noReports, ownerValue, readsOf } from "./shared.ts"
 
 type Inst = Kernel.Instance
 
@@ -57,6 +57,9 @@ const sharedOf = (tree: Kernel.Tree): Shared => {
         if (!drawn || bindAll(reader)) report(reader)
       }
     }
+    tree.rebind = (inst) => {
+      if (inst.reading !== undefined) rebind(inst)
+    }
   }
   return shared
 }
@@ -95,6 +98,13 @@ const within = (inst: Inst, top: Inst): boolean => {
   return false
 }
 
+const inScope = (inst: Inst, owner: Inst): boolean => {
+  for (let at = inst.scope; at !== undefined; at = at.prev) {
+    if (at.owner === owner) return true
+  }
+  return false
+}
+
 const above = (
   inst: Inst,
   test: (owner: Inst) => boolean
@@ -108,7 +118,10 @@ const above = (
   for (const owner of sharedOf(inst.tree).owners) {
     const prefix = owner.path + "/"
     if (
-      !owner.closed && paths.some((path) => path.startsWith(prefix)) &&
+      !owner.closed &&
+      (isScopedOwner(definitionOf(owner))
+        ? inScope(inst, owner)
+        : paths.some((path) => path.startsWith(prefix))) &&
       test(owner) &&
       (found === undefined || owner.path.length > found.path.length)
     ) found = owner

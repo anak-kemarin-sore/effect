@@ -186,6 +186,12 @@ export interface Owned {
   readonly refKey: string | undefined
   readonly mount: Mount<any> | undefined
   readonly tokens: Readonly<Record<string, string>>
+  /**
+   * Whether this part scopes its owner's shared state to elements below it.
+   *
+   * @internal
+   */
+  readonly shares?: true | undefined
 }
 
 /**
@@ -1092,6 +1098,21 @@ export const wrapPart = <
   P extends { readonly "~R"?: (_: never) => unknown },
   F extends (...args: Array<any>) => any
 >(_part: P, wrapper: F): F & Pick<P, "~R"> => wrapper
+
+/**
+ * Marks a part as the boundary of its owner's shared state: only readers
+ * below an element this part decorates see the owner.
+ *
+ * @internal
+ */
+export const shareInPart = <P extends Part<any, any, any>>(part: P): P =>
+  ((target: PartTarget<any>, ...args: ReadonlyArray<any>) => {
+    const out = part(target, ...args) as ElementBuilder<any, any, any, any>
+    const owned = out.owned.slice()
+    const last = owned.length - 1
+    owned[last] = { ...owned[last]!, shares: true }
+    return withFields(out, { owned })
+  }) as unknown as P
 
 /**
  * Makes a part for one owner. `decorate` gets an empty builder of the

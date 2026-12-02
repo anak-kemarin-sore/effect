@@ -567,6 +567,22 @@ const delivered = (
   return !sharedReads.readsOf(story.component.definition).some((read) => read.optional && read.key === key)
 }
 
+const scopedBelow = (
+  owners: Owners,
+  layers: ReadonlyArray<View.Owned> | undefined,
+  scoped: ReadonlyMap<string, readonly [Component.SharedKey.Any, unknown]>
+): Owners => {
+  if (layers === undefined || layers.length === 0 || scoped.size === 0) return owners
+  let next: Map<Component.SharedKey.Any, unknown> | undefined
+  for (const layer of layers) {
+    if (layer.shares !== true) continue
+    const entry = scoped.get(layer.owner.path)
+    if (entry === undefined) continue
+    ;(next ??= new Map(owners)).set(entry[0], entry[1])
+  }
+  return next ?? owners
+}
+
 const expandRoot = <Msg>(
   view: View.Node<Msg, any>,
   name: string,
@@ -575,8 +591,10 @@ const expandRoot = <Msg>(
   shared: Owners | undefined,
   root: Owners,
   status: ReadonlyMap<string, SlotResult> | undefined,
-  slotStatus: SlotResult | undefined
+  slotStatus: SlotResult | undefined,
+  initialScoped?: Map<string, readonly [Component.SharedKey.Any, unknown]>
 ): View.Node<Msg, any> => {
+  const scoped = initialScoped ?? new Map<string, readonly [Component.SharedKey.Any, unknown]>()
   const replaced: Array<View.Child<any, any>> = []
   const placed: Array<Occurrence> = []
   // As the runtime does: two children at one path fail the view or the closure that holds them, and the
@@ -633,9 +651,10 @@ const expandRoot = <Msg>(
         >
       }
       case "Element": {
+        const innerOwners = scopedBelow(owners, node.owned, scoped)
         let changed = false
         const children = node.children.map((child) => {
-          const next = expand(child, path, depth, own, owners, scope, reads)
+          const next = expand(child, path, depth, own, innerOwners, scope, reads)
           if (next !== child) changed = true
           return next
         })
@@ -698,12 +717,30 @@ const expandRoot = <Msg>(
         const paths = checkChildPaths(childPath, tree)
         if (own) written.push(paths)
         // An owner expanded here is the nearest one for the readers in its closure.
+        let nextOwners: Owners
+        if (
+          component.definition.shares !== undefined &&
+          sharedReads.isScopedOwner(component.definition)
+        ) {
+          scoped.set(childPath, [
+            sharedReads.keyOf(component.definition),
+            sharedReads.ownerValue(
+              component.definition,
+              model,
+              node.props,
+              sharedLookup(shared, owners)
+            )
+          ])
+          nextOwners = owners
+        } else {
+          nextOwners = ownersBelow(shared, owners, component, model, node.props)
+        }
         const inner = expand(
           tree,
           childPath,
           depth + 1,
           own,
-          ownersBelow(shared, owners, component, model, node.props),
+          nextOwners,
           (label) => checkChildPaths(label, tree),
           reads
         )
@@ -871,29 +908,52 @@ export const update = <Props, Model, Msg, Events>(
  */
 export const expandedView = (
   fields: Fields<any, any, any, any>
-): View.Node<any, any> =>
-  expandRoot(
-    viewOfFields(
-      fields,
-      rootShared(fields.shared),
-      undefined,
-      fields.collected
-    ),
-    fields.component.definition.name,
-    fields.childModels,
-    storySlots.get(fields.component),
-    fields.shared,
-    ownersBelow(
+): View.Node<any, any> => {
+  const definition = fields.component.definition
+  const scopedOwner = definition.shares !== undefined &&
+    sharedReads.isScopedOwner(definition)
+  const rootOwners = scopedOwner
+    ? noOwners
+    : ownersBelow(
       fields.shared,
       noOwners,
       fields.component,
       fields.model,
       fields.props,
       fields.collected
+    )
+  const initialScoped = scopedOwner
+    ? new Map([[
+      "/" + definition.name,
+      [
+        sharedReads.keyOf(definition),
+        sharedReads.ownerValue(
+          definition,
+          fields.model,
+          fields.props,
+          rootShared(fields.shared),
+          fields.collected
+        )
+      ] as const
+    ]])
+    : undefined
+  return expandRoot(
+    viewOfFields(
+      fields,
+      rootShared(fields.shared),
+      undefined,
+      fields.collected
     ),
+    definition.name,
+    fields.childModels,
+    storySlots.get(fields.component),
+    fields.shared,
+    rootOwners,
     fields.childStatus,
-    fields.slotStatus
+    fields.slotStatus,
+    initialScoped
   )
+}
 
 /**
  * The story's component's own view, before its headless children are expanded.
@@ -2538,7 +2598,9 @@ export const rootParts = <Props, Parts>(
           shared: sharedLookup(shared, owners)
         }),
         at,
-        ownersBelow(shared, owners, owned, ownedModel, child.props)
+        sharedReads.isScopedOwner(owned.definition)
+          ? owners
+          : ownersBelow(shared, owners, owned, ownedModel, child.props)
       )
       value = value.parts(parts)
       owner = inner
@@ -2555,7 +2617,9 @@ export const rootParts = <Props, Parts>(
       collected
     }),
     owner,
-    ownersBelow(shared, noOwners, component, model, props, collected)
+    sharedReads.isScopedOwner(component.definition)
+      ? noOwners
+      : ownersBelow(shared, noOwners, component, model, props, collected)
   )[0] as Parts
 }
 

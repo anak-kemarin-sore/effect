@@ -563,4 +563,67 @@ describe("a Drawer among Dialogs", () => {
       assert.isUndefined(attrsOf("middle")?.["data-nested-drawer-open"])
       assert.strictEqual(attrsOf("inner")?.["data-nested"], "")
     }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("a dialog or drawer drawn beside a drawer's popup is not nested and keeps its backdrop", () =>
+    Effect.gen(function*() {
+      for (const shellOpen of [false, true]) {
+        const Shell = Html.component({
+          name: "DrawerShell",
+          model: Schema.Null,
+          message: Schema.Never
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            Drawer(h, {
+              key: "shell",
+              props: { open: shellOpen },
+              view: (shell) =>
+                h.div(
+                  shell.trigger(h.button).children("Menu"),
+                  shell.portal(h.div)?.children(
+                    shell.popup(h.div.class("shell-popup")).children("Navigation")
+                  ),
+                  h.main(
+                    Dialog(h, {
+                      key: "page-dialog",
+                      props: { open: true },
+                      view: (dialog) =>
+                        h.div(
+                          dialog.portal(h.div)?.children(
+                            dialog.backdrop(h.div.class("dialog-backdrop")),
+                            dialog.popup(h.div.class("page-dialog")).children("Edit")
+                          )
+                        )
+                    }),
+                    Drawer(h, {
+                      key: "page-drawer",
+                      props: { open: true },
+                      view: (drawer) =>
+                        h.div(
+                          drawer.portal(h.div)?.children(
+                            drawer.backdrop(h.div.class("drawer-backdrop")),
+                            drawer.popup(h.div.class("page-drawer")).children("Sheet")
+                          )
+                        )
+                    })
+                  )
+                )
+            })
+        })
+        const root = yield* TestHost.mount(Shell, {})
+        yield* TestHost.settle
+        assert.isUndefined(root.get(Locator.attr("class", "page-dialog")).attrs?.["data-nested"])
+        assert.isDefined(root.query(Locator.attr("class", "dialog-backdrop")))
+        assert.isUndefined(root.get(Locator.attr("class", "page-drawer")).attrs?.["data-nested"])
+        assert.isDefined(root.query(Locator.attr("class", "drawer-backdrop")))
+        if (shellOpen) {
+          const shellAttrs = root.get(Locator.attr("class", "shell-popup")).attrs
+          assert.isUndefined(shellAttrs?.["data-nested-dialog-open"])
+          assert.isUndefined(shellAttrs?.["data-nested-drawer-open"])
+          assert.include(shellAttrs?.style, "--nested-dialogs:0")
+          assert.include(shellAttrs?.style, "--nested-drawers:0")
+        }
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
 })

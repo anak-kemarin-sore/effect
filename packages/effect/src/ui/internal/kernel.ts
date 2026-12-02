@@ -332,6 +332,7 @@ export interface Tree {
     | undefined
   transitions?: Transitions | undefined
   shared?: unknown
+  rebind?: ((inst: Instance) => void) | undefined
   drew?: boolean | undefined
   holds?:
     | ((child: Instance, inst: Instance, view: View.Child<any, any>) => boolean)
@@ -373,12 +374,19 @@ export interface Owned {
 }
 
 /** @internal */
+export interface Scope {
+  readonly owner: Instance
+  readonly prev: Scope | undefined
+}
+
+/** @internal */
 export class Instance {
   declare readonly tree: Tree
   declare readonly component: Runnable
   declare readonly parent: Instance | undefined
   declare readonly at: Rec | undefined
   declare under: string | undefined
+  declare scope: Scope | undefined
   declare readonly depth: number
   declare props: unknown
   declare env: Env
@@ -417,6 +425,7 @@ export class Instance {
     this.parent = parent
     this.at = at
     this.under = slot
+    this.scope = scope
     this.depth = parent === undefined ? 0 : parent.depth + 1
     this.props = props
     this.env = env
@@ -468,11 +477,95 @@ interface Placed {
 }
 
 let slot: string | undefined
+let scope: Scope | undefined
 let busy = 0
 let receiving: Instance | undefined
 let shown = 0
 const born: Array<Instance | Rec> = []
 let fallen: Instance | undefined
+const heldScopes = new WeakMap<Rec, Scope | undefined>()
+
+const pushScopes = (
+  base: Scope | undefined,
+  layers: ReadonlyArray<View.Owned> | undefined
+): Scope | undefined => {
+  if (layers === undefined || layers.length === 0) return base
+  let next = base
+  for (let index = 0; index < layers.length; index++) {
+    const layer = layers[index]!
+    if (layer.shares === true) {
+      next = { owner: layer.owner as Instance, prev: next }
+    }
+  }
+  return next
+}
+
+const sameScopes = (
+  a: ReadonlyArray<View.Owned> | undefined,
+  b: ReadonlyArray<View.Owned> | undefined
+): boolean => {
+  let i = 0
+  let j = 0
+  const al = a?.length ?? 0
+  const bl = b?.length ?? 0
+  for (;;) {
+    while (i < al && a![i]!.shares !== true) i++
+    while (j < bl && b![j]!.shares !== true) j++
+    if (i === al || j === bl) return i === al && j === bl
+    if (a![i]!.owner !== b![j]!.owner) return false
+    i++
+    j++
+  }
+}
+
+const sameScopeChain = (
+  a: Scope | undefined,
+  b: Scope | undefined
+): boolean => {
+  while (a !== b) {
+    if (a === undefined || b === undefined || a.owner !== b.owner) return false
+    a = a.prev
+    b = b.prev
+  }
+  return true
+}
+
+const rebindRecs = (
+  recs: ReadonlyArray<Rec>,
+  current: Scope | undefined
+): void => {
+  for (let index = 0; index < recs.length; index++) {
+    const rec = recs[index]!
+    const view = rec.v
+    if (view._tag === "Element") {
+      if (rec.kids !== undefined) {
+        rebindRecs(rec.kids, pushScopes(current, view.owned))
+      }
+    } else if (view._tag === "Child") {
+      if (view.bound !== undefined) continue
+      if (rec.kids !== undefined) {
+        if (heldScopes.has(rec)) heldScopes.set(rec, current)
+        rebindRecs(rec.kids, current)
+      } else {
+        const child = rec.inst
+        if (!child.closed && !sameScopeChain(child.scope, current)) {
+          child.scope = current
+          child.tree.rebind?.(child)
+          if (child.rendered !== undefined) {
+            rebindRecs([child.rendered], current)
+          }
+          if (child.placed !== undefined) {
+            for (const placed of child.placed.values()) {
+              if (placed.rec.kids !== undefined) {
+                rebindRecs(placed.rec.kids, current)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
 
 /** @internal */
 export const rendering = { _tag: "Render" } as const
@@ -552,8 +645,10 @@ export const stand = (
 ): Rec => {
   const parent = inst.parent
   const outer = slot
+  const outerScope = scope
   const from = born.length
   slot = inst.under
+  scope = inst.scope
   try {
     return parent === undefined
       ? create(inst, rootFallback(inst, cause), parentNode)
@@ -574,6 +669,7 @@ export const stand = (
     return create(inst, emptyText)
   } finally {
     slot = outer
+    scope = outerScope
   }
 }
 
@@ -1042,10 +1138,12 @@ const boot = (inst: Instance): readonly [Next, number | undefined | void] | unde
  */
 export const paint = (inst: Instance, parent?: unknown): Rec | undefined => {
   const outer = slot
+  const outerScope = scope
   const from = born.length
   const fallbacks = shown
   const by = authorOf(inst)
   slot = by === inst ? undefined : inst.path
+  scope = inst.scope
   busy++
   try {
     // A dirty bound child placed before its own render follows its shared reads first.
@@ -1071,6 +1169,7 @@ export const paint = (inst: Instance, parent?: unknown): Rec | undefined => {
     busy--
     born.length = from
     slot = outer
+    scope = outerScope
   }
 }
 
@@ -1094,7 +1193,9 @@ const start = (inst: Instance, parent?: unknown): Rec | undefined => {
  */
 export const bindChild = (owner: Instance, rec: Rec, component: Runnable, env: Env): Instance => {
   const outer = slot
+  const outerScope = scope
   slot = undefined
+  scope = owner.scope
   busy++
   try {
     const child = rec.inst = new Instance(
@@ -1113,6 +1214,7 @@ export const bindChild = (owner: Instance, rec: Rec, component: Runnable, env: E
   } finally {
     busy--
     slot = outer
+    scope = outerScope
   }
 }
 
@@ -1229,10 +1331,12 @@ const render = (inst: Instance): void => {
     return
   }
   const outer = slot
+  const outerScope = scope
   const from = born.length
   const fallbacks = shown
   const by = authorOf(inst)
   slot = by === inst ? undefined : inst.path
+  scope = inst.scope
   busy++
   try {
     inst.component["~render"]?.(inst)
@@ -1246,6 +1350,7 @@ const render = (inst: Instance): void => {
     busy--
     born.length = from
     slot = outer
+    scope = outerScope
   }
 }
 
@@ -1430,8 +1535,10 @@ export const mountChild = (owner: Instance, rec: Rec, parent?: unknown): void =>
   owner.live++
   born.push(owner, rec)
   if (dev && held === undefined) noteMounted(child)
-  if (held !== undefined) rec.kids = [held]
-  else if (start(child, parent) === undefined) {
+  if (held !== undefined) {
+    heldScopes.set(rec, scope)
+    rec.kids = [held]
+  } else if (start(child, parent) === undefined) {
     rec.kids = [stand(child, child.failure!, parent)]
   } else if (owner.closed) close(child)
 }
@@ -1446,7 +1553,10 @@ export const settle = (
   const host = owner.tree.host
   const old = rec.kids![0]!
   const outer = slot
+  const outerScope = scope
   slot = at
+  scope = heldScopes.has(rec) ? heldScopes.get(rec) : owner.scope
+  heldScopes.delete(rec)
   try {
     if (
       owner.env.ctx === undefined &&
@@ -1481,6 +1591,7 @@ export const settle = (
     fail(owner, "view", Cause.die(error))
   } finally {
     slot = outer
+    scope = outerScope
   }
 }
 
@@ -1526,8 +1637,10 @@ const refresh = (receiver: Instance, placed: Placed): void => {
   const olds = rec.kids!
   const after = host.nextOf(lastNodeOf(olds[olds.length - 1]!))
   const outer = slot
+  const outerScope = scope
   const fallbacks = shown
   slot = receiver.path + "/" + slotSegment(view.name)
+  scope = receiver.scope
   try {
     let views = noContent
     try {
@@ -1551,6 +1664,7 @@ const refresh = (receiver: Instance, placed: Placed): void => {
     }
   } finally {
     slot = outer
+    scope = outerScope
   }
 }
 
@@ -1592,8 +1706,14 @@ export const create = (
       if (dev && views.length > 1) checkKeys(inst.path, views)
       if (views.length > 0) {
         kids = new Array(views.length)
-        for (let index = 0; index < views.length; index++) {
-          place(host, node, kids[index] = create(inst, views[index]!, node), null)
+        const outerScope = scope
+        scope = pushScopes(outerScope, view.owned)
+        try {
+          for (let index = 0; index < views.length; index++) {
+            place(host, node, kids[index] = create(inst, views[index]!, node), null)
+          }
+        } finally {
+          scope = outerScope
         }
       }
       if (view.props !== View.noFields) setProps(host, node, view.props)
@@ -1630,9 +1750,11 @@ const createOutlet = (
   inst.live++
   ;(inst.placed ??= new Map()).set(view.name, { rec, content })
   const outer = slot
+  const outerScope = scope
   const from = born.length
   const fallbacks = shown
   slot = inst.path + "/" + slotSegment(view.name)
+  scope = inst.scope
   try {
     const views = contentOf(view, content)
     const kids: Array<Rec> = rec.kids = new Array(views.length)
@@ -1646,6 +1768,7 @@ const createOutlet = (
     failLater(declarer, error)
   } finally {
     slot = outer
+    scope = outerScope
   }
   return rec
 }
@@ -1868,36 +1991,46 @@ const patchElement = (
   const views = view.children
   const olds = rec.kids
   if (dev && views.length > 1) checkKeys(inst.path, views)
-  if (olds === undefined) {
-    if (views.length > 0) {
-      const kids: Array<Rec> = new Array(views.length)
-      for (let index = 0; index < views.length; index++) {
-        place(host, node, kids[index] = create(inst, views[index]!, node), null)
+  const outerScope = scope
+  const scopeChanged = !sameScopes(prev.owned, view.owned)
+  scope = pushScopes(outerScope, view.owned)
+  try {
+    if (olds === undefined) {
+      if (views.length > 0) {
+        const kids: Array<Rec> = new Array(views.length)
+        for (let index = 0; index < views.length; index++) {
+          place(host, node, kids[index] = create(inst, views[index]!, node), null)
+        }
+        rec.kids = kids
       }
-      rec.kids = kids
+    } else if (views.length === 0) {
+      const from = kept
+      for (let index = 0; index < olds.length; index++) {
+        release(inst, olds[index]!)
+      }
+      if (host.clear !== undefined && kept === from) host.clear(node)
+      else {for (let index = 0; index < olds.length; index++) {
+          unplace(host, node, olds[index]!)
+        }}
+      rec.kids = undefined
+    } else if (views.length === 1 && olds.length === 1) {
+      const old = olds[0]!
+      const next = views[0]!
+      if (next._tag === "Text" && old.v._tag === "Text") {
+        if (old.v.text !== next.text) host.setText(old.node, next.text)
+        old.v = next
+      } else if (
+        next._tag === "Element" && old.v !== next && pairs(old.v, next)
+      ) {
+        patchElement(inst, old, old.v as View.Element<any, any>, next)
+      } else olds[0] = patch(inst, old, next)
+    } else rec.kids = patchList(inst, node, olds, views, null, true)
+    if (scopeChanged && rec.kids !== undefined) {
+      rebindRecs(rec.kids, scope)
     }
-  } else if (views.length === 0) {
-    const from = kept
-    for (let index = 0; index < olds.length; index++) {
-      release(inst, olds[index]!)
-    }
-    if (host.clear !== undefined && kept === from) host.clear(node)
-    else {for (let index = 0; index < olds.length; index++) {
-        unplace(host, node, olds[index]!)
-      }}
-    rec.kids = undefined
-  } else if (views.length === 1 && olds.length === 1) {
-    const old = olds[0]!
-    const next = views[0]!
-    if (next._tag === "Text" && old.v._tag === "Text") {
-      if (old.v.text !== next.text) host.setText(old.node, next.text)
-      old.v = next
-    } else if (
-      next._tag === "Element" && old.v !== next && pairs(old.v, next)
-    ) {
-      patchElement(inst, old, old.v as View.Element<any, any>, next)
-    } else olds[0] = patch(inst, old, next)
-  } else rec.kids = patchList(inst, node, olds, views, null, true)
+  } finally {
+    scope = outerScope
+  }
   // After the children, so a select's value wins over its options'.
   if (
     prev.props !== view.props ||

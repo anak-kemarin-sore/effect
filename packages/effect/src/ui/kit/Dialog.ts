@@ -261,6 +261,7 @@ import * as Schema from "../../Schema.ts"
 import * as Stream from "../../Stream.ts"
 import type * as Component from "../Component.ts"
 import * as Html from "../html/Html.ts"
+import { scopeShares } from "../internal/shared.ts"
 import * as Mount from "../Mount.ts"
 import * as UiSchema from "../UiSchema.ts"
 import * as View from "../View.ts"
@@ -1301,7 +1302,7 @@ export const DialogTrigger = <Msg, R = never>(
  * @category components
  * @since 4.2.0
  */
-export const Dialog = Html.component({
+export const Dialog = /*#__PURE__*/ scopeShares(Html.component({
   name: "Dialog",
   props: DialogProps,
   model: DialogModel,
@@ -1525,7 +1526,7 @@ export const Dialog = Html.component({
               withStyle(node.elementAttrs.style, passThrough)
             )
         ))
-    const popup = p.part("div", (b) => {
+    const popup = View.shareInPart(p.part("div", (b) => {
       const part = nesting(b)
         .attrs({
           id: popupId,
@@ -1552,7 +1553,7 @@ export const Dialog = Html.component({
         )
       // Keeps a click inside from reaching a backdrop drawn around the popup.
       return model.mounted ? part : part.on("click", () => undefined)
-    })
+    }))
 
     const titlePart = p.part(
       ["h1", "h2", "h3", "h4", "h5", "h6"],
@@ -1617,4 +1618,4 @@ export const Dialog = Html.component({
       finalFocus
     }
   }
-})
+}))

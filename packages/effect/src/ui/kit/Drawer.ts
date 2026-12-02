@@ -196,6 +196,7 @@ import * as Schema from "../../Schema.ts"
 import * as Stream from "../../Stream.ts"
 import * as Struct from "../../Struct.ts"
 import * as Html from "../html/Html.ts"
+import { scopeShares } from "../internal/shared.ts"
 import * as Mount from "../Mount.ts"
 import * as UiSchema from "../UiSchema.ts"
 import * as View from "../View.ts"
@@ -1735,7 +1736,7 @@ const dialogPropsOf = Struct.omit([
  * @category components
  * @since 4.2.0
  */
-export const Drawer = Html.component({
+export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
   name: "Drawer",
   props: DrawerProps,
   model: DrawerModel,
@@ -1879,7 +1880,7 @@ export const Drawer = Html.component({
     const active = props.snapPoint ?? props.snapPoints?.[0]
     const expanded = active === 1
     const swipeDismiss = model.dismissed && !open
-    const popup = p.part("div", (b) =>
+    const popup = View.shareInPart(p.part("div", (b) =>
       b
         .attrs({
           [popupAttribute]: drawerId,
@@ -1923,7 +1924,7 @@ export const Drawer = Html.component({
           dismissed: model.dismissed,
           releases: model.releases,
           area: model.area !== null
-        })))
+        }))))
 
     const backdrop = p.part("div", (b) =>
       b
@@ -2051,4 +2052,4 @@ export const Drawer = Html.component({
       }
     })
   }
-})
+}))

@@ -1,9 +1,9 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
 import { type Component, type Mount, UiSchema, View } from "effect/ui"
-import { Html } from "effect/ui/html"
+import { Html, HtmlServer } from "effect/ui/html"
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing"
-import { Dialog, type DialogEvents, type DialogProps, DialogTrigger } from "effect/ui/kit"
+import { Dialog, type DialogEvents, type DialogProps, DialogTrigger, PreviewCard } from "effect/ui/kit"
 import { Locator, Scene, TestHost } from "effect/ui/testing"
 import { declared } from "./utils/style.ts"
 
@@ -487,6 +487,162 @@ describe("nested dialogs", () => {
         root.get(Locator.attr("class", "outer")).attrs
           ?.["data-nested-dialog-open"]
       )
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("a dialog drawn beside another dialog's popup is not nested and keeps its backdrop", () =>
+    Effect.gen(function*() {
+      for (const outerOpen of [false, true]) {
+        const Page = Html.component({
+          name: "SiblingDialogPage",
+          model: Schema.Null,
+          message: Schema.Never
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            Dialog(h, {
+              key: "outer",
+              props: { open: outerOpen },
+              view: (outerDialog) =>
+                h.div(
+                  outerDialog.trigger(h.button).children("Menu"),
+                  outerDialog.portal(h.div)?.children(
+                    outerDialog.popup(h.div.class("outer")).children("Outer")
+                  ),
+                  h.main(
+                    Dialog(h, {
+                      key: "sibling",
+                      props: { open: true },
+                      view: (siblingDialog) =>
+                        h.div(
+                          siblingDialog.portal(h.div)?.children(
+                            siblingDialog.backdrop(h.div.class("sibling-backdrop")),
+                            siblingDialog.viewport(h.div.class("sibling-viewport")).children(
+                              siblingDialog.popup(h.div.class("sibling")).children("Sibling")
+                            )
+                          )
+                        )
+                    })
+                  )
+                )
+            })
+        })
+        const root = yield* TestHost.mount(Page, {})
+        yield* TestHost.settle
+        assert.isUndefined(
+          root.get(Locator.attr("class", "sibling-viewport")).attrs?.["data-nested"]
+        )
+        assert.isUndefined(
+          root.get(Locator.attr("class", "sibling")).attrs?.["data-nested"]
+        )
+        assert.isDefined(root.query(Locator.attr("class", "sibling-backdrop")))
+        if (outerOpen) {
+          const outer = root.get(Locator.attr("class", "outer"))
+          assert.isUndefined(outer.attrs?.["data-nested-dialog-open"])
+          assert.strictEqual(outer.attrs?.style, "--nested-dialogs:0")
+        }
+        const { html } = yield* HtmlServer.renderToHtml(Page, {}, { budget: 0 })
+        assert.notInclude(html, "data-nested")
+        assert.include(html, "class=\"sibling-backdrop\"")
+      }
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("scopes ancestor lookup and open-descendant reports to the enclosing popup subtree", () =>
+    Effect.gen(function*() {
+      for (const middleOpen of [false, true]) {
+        const Page = Html.component({
+          name: "PopupSubtreePage",
+          model: Schema.Null,
+          message: Schema.Never
+        }).make({
+          init: () => null,
+          update: ($) => $.model,
+          view: (h) =>
+            Dialog(h, {
+              key: "outer",
+              props: { open: true },
+              view: (outerDialog) =>
+                h.div(
+                  outerDialog.portal(h.div)?.children(
+                    outerDialog.popup(h.div.class("outer")).children(
+                      Dialog(h, {
+                        key: "middle",
+                        props: { open: middleOpen },
+                        view: (middleDialog) =>
+                          h.div(
+                            middleDialog.portal(h.div)?.children(
+                              middleDialog.popup(h.div.class("middle")).children("Middle")
+                            ),
+                            Dialog(h, {
+                              key: "beside-middle",
+                              props: { open: true },
+                              view: (innerDialog) =>
+                                h.div(
+                                  innerDialog.portal(h.div)?.children(
+                                    innerDialog.backdrop(h.div.class("beside-middle-backdrop")),
+                                    innerDialog.popup(h.div.class("beside-middle")).children("Inner")
+                                  )
+                                )
+                            })
+                          )
+                      }),
+                      PreviewCard(h, {
+                        key: "card",
+                        props: { open: true },
+                        view: (card) =>
+                          h.div(
+                            card.portal(h.div)?.children(
+                              card.popup(h.div).children(
+                                Dialog(h, {
+                                  key: "portaled",
+                                  props: { open: true },
+                                  view: (portaledDialog) =>
+                                    h.div(
+                                      portaledDialog.portal(h.div)?.children(
+                                        portaledDialog.backdrop(h.div.class("portaled-backdrop")),
+                                        portaledDialog.popup(h.div.class("portaled")).children("Portaled")
+                                      )
+                                    )
+                                })
+                              )
+                            )
+                          )
+                      }),
+                      Dialog(h, {
+                        key: "opt-out",
+                        props: { open: true, nested: false },
+                        view: (optOutDialog) =>
+                          h.div(
+                            optOutDialog.portal(h.div)?.children(
+                              optOutDialog.backdrop(h.div.class("opt-out-backdrop")),
+                              optOutDialog.popup(h.div.class("opt-out")).children("OptOut")
+                            )
+                          )
+                      })
+                    )
+                  )
+                )
+            })
+        })
+        const root = yield* TestHost.mount(Page, {})
+        yield* TestHost.settle
+        assert.strictEqual(root.get(Locator.attr("class", "beside-middle")).attrs?.["data-nested"], "")
+        assert.isUndefined(root.query(Locator.attr("class", "beside-middle-backdrop")))
+        assert.strictEqual(root.get(Locator.attr("class", "portaled")).attrs?.["data-nested"], "")
+        assert.isUndefined(root.query(Locator.attr("class", "portaled-backdrop")))
+        assert.isUndefined(root.get(Locator.attr("class", "opt-out")).attrs?.["data-nested"])
+        assert.isDefined(root.query(Locator.attr("class", "opt-out-backdrop")))
+        const expectedOuter = middleOpen ? 3 : 2
+        assert.deepInclude(root.get(Locator.attr("class", "outer")).attrs, {
+          "data-nested-dialog-open": "",
+          style: `--nested-dialogs:${expectedOuter}`
+        })
+        if (middleOpen) {
+          const middle = root.get(Locator.attr("class", "middle"))
+          assert.isUndefined(middle.attrs?.["data-nested-dialog-open"])
+          assert.strictEqual(middle.attrs?.style, "--nested-dialogs:0")
+        }
+      }
     }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
 })
 

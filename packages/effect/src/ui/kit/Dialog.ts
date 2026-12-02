@@ -261,7 +261,6 @@ import * as Schema from "../../Schema.ts"
 import * as Stream from "../../Stream.ts"
 import type * as Component from "../Component.ts"
 import * as Html from "../html/Html.ts"
-import { scopeShares } from "../internal/shared.ts"
 import * as Mount from "../Mount.ts"
 import * as UiSchema from "../UiSchema.ts"
 import * as View from "../View.ts"
@@ -286,6 +285,7 @@ import {
 import { methodOf, onPressClick, onScrollbar, trackComposing } from "./internal/interaction.ts"
 import { type Claim, handOff, join, type Layer, rewatch, type Stack, stackOf, topFor } from "./internal/layers.ts"
 import { blocked, holdLayer, modalOf, nextLayerOrder } from "./internal/modal.ts"
+import * as Popup from "./internal/popup.ts"
 import { dialogBox, dialogPortal, inKept, layered, portalStyle, raiseAboveShown } from "./internal/topLayer.ts"
 import { frameOf, settling, statusOf, transitionAttrs } from "./internal/transition.ts"
 
@@ -1526,7 +1526,7 @@ export const Dialog = Html.component({
               withStyle(node.elementAttrs.style, passThrough)
             )
         ))
-    const popupPart = p.part("div", (b) => {
+    const popup = p.part("div", (b) => {
       const part = nesting(b)
         .attrs({
           id: popupId,
@@ -1536,7 +1536,7 @@ export const Dialog = Html.component({
           inert: flag(!open)
         })
         .forward((node) =>
-          node.attrs({
+          Popup.track(node).attrs({
             style: withStyle(
               node.elementAttrs.style,
               `--nested-dialogs:${nestedDialogs}`
@@ -1554,7 +1554,6 @@ export const Dialog = Html.component({
       // Keeps a click inside from reaching a backdrop drawn around the popup.
       return model.mounted ? part : part.on("click", () => undefined)
     })
-    const popup = View.shareInPart(popupPart)
 
     const titlePart = p.part(
       ["h1", "h2", "h3", "h4", "h5", "h6"],
@@ -1619,4 +1618,4 @@ export const Dialog = Html.component({
       finalFocus
     }
   }
-}).pipe(scopeShares)
+}).pipe(Popup.nests)

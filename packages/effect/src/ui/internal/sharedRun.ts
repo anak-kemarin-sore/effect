@@ -3,7 +3,7 @@ import type * as Component from "../Component.ts"
 import * as View from "../View.ts"
 import { sharedEqual } from "./equal.ts"
 import * as Kernel from "./kernel.ts"
-import { isScopedOwner, keyOf, noReports, ownerValue, readsOf } from "./shared.ts"
+import { keyOf, noReports, ownerValue, readsOf } from "./shared.ts"
 
 type Inst = Kernel.Instance
 
@@ -48,7 +48,6 @@ const sharedOf = (tree: Kernel.Tree): Shared => {
     const work = tree.work
     tree.work = (idle) => work?.(idle) === true || run(made, idle)
     const told = tree.drawn
-    tree.rebind = rebindReader
     tree.drawn = (kept, drawn) => {
       told?.(kept, drawn)
       for (const reader of made.readers) {
@@ -100,10 +99,6 @@ const above = (
   inst: Inst,
   test: (owner: Inst) => boolean
 ): Inst | undefined => {
-  // Part scope takes precedence over component ancestry.
-  for (let at = inst.scope; at !== undefined; at = at.prev) {
-    if (!at.owner.closed && test(at.owner)) return at.owner
-  }
   let found: Inst | undefined
   const paths = [inst.path]
   for (let at = inst.parent; at !== undefined; at = at.parent) {
@@ -121,7 +116,11 @@ const above = (
   return found
 }
 
-const nearest = (inst: Inst, key: Component.SharedKey.Any) => above(inst, (owner) => keyOf(definitionOf(owner)) === key)
+const nearest = (inst: Inst, key: Component.SharedKey.Any) =>
+  above(
+    inst,
+    (owner) => keyOf(definitionOf(owner)) === key && owner.component["~holds"]?.(owner, inst) !== false
+  )
 
 const absent = (inst: Inst, key: Component.SharedKey.Any): string => {
   const other = above(inst, (owner) => definitionOf(owner).name === key.name)
@@ -174,9 +173,8 @@ export const rebind = (inst: Inst): void => {
   if (!inst.closed && bindAll(inst)) report(inst)
 }
 
-const rebindReader = (inst: Inst): void => {
-  if (inst.reading !== undefined) rebind(inst)
-}
+/** @internal */
+export const readers = (tree: Kernel.Tree): ReadonlySet<Inst> => sharedOf(tree).readers
 
 /** @internal */
 export const first = (inst: Inst): void => {
@@ -200,7 +198,7 @@ export const first = (inst: Inst): void => {
       held: saved?.held ?? false
     }
     inst.owning = owning
-    if (!isScopedOwner(definition)) sharedOf(inst.tree).owners.add(inst)
+    sharedOf(inst.tree).owners.add(inst)
     refresh(inst, undefined)
     if (saved?.collected !== undefined && !saved.held) due(inst)
   }

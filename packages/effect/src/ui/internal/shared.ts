@@ -26,21 +26,6 @@ export interface Read {
   readonly onChange: ((value: unknown) => unknown) | undefined
 }
 
-const scopedOwners = new WeakSet<Component.Definition.Any>()
-
-/**
- * Restricts an owner's shared state to subtrees marked by `View.shareInPart`.
- *
- * @internal
- */
-export const scopeShares = <C extends Component.Headless.Any>(owner: C): C => {
-  scopedOwners.add(owner.definition)
-  return owner
-}
-
-/** @internal */
-export const isScopedOwner = (definition: Component.Definition.Any): boolean => scopedOwners.has(definition)
-
 /**
  * What the runtime matches an owner by: the key it adopts, else its definition. A key is its own.
  *

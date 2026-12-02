@@ -530,6 +530,75 @@ describe("nested dialogs", () => {
       }
     }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
 
+  it.effect("a popup built in another component's view nests what that view draws in it", () =>
+    Effect.gen(function*() {
+      const Page = Html.component({
+        name: "WrappedPopupPage",
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          Dialog(h, {
+            key: "outer",
+            props: { open: true },
+            view: (outer) =>
+              Dialog(h, {
+                key: "wrapper",
+                props: { open: false },
+                view: () =>
+                  h.div(
+                    outer.portal(h.div)?.children(
+                      outer.popup(h.div.class("outer")).children(
+                        Dialog(h, {
+                          key: "inner",
+                          props: { open: true },
+                          view: (inner) => h.div(inner.portal(h.div)?.children(inner.popup(h.div.class("inner"))))
+                        })
+                      )
+                    )
+                  )
+              })
+          })
+      })
+      const root = yield* TestHost.mount(Page, {})
+      yield* TestHost.settle
+      assert.strictEqual(root.get(Locator.attr("class", "inner")).attrs?.["data-nested"], "")
+      assert.strictEqual(root.get(Locator.attr("class", "outer")).attrs?.["data-nested-dialog-open"], "")
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("a component beside the popup still reads the dialog", () =>
+    Effect.gen(function*() {
+      const Status = Html.component({
+        name: "DialogStatus",
+        model: Schema.Null,
+        message: Schema.Never,
+        reads: { dialog: Dialog }
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) => h.span(h.reads.dialog.open ? "Dialog is open" : "Dialog is closed")
+      })
+      const Page = Html.component({
+        name: "DialogStatusPage",
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          Dialog(h, {
+            key: "outer",
+            props: { open: true },
+            view: (outer) => h.div(outer.portal(h.div)?.children(outer.popup(h.div)), Status(h, {}))
+          })
+      })
+      const root = yield* TestHost.mount(Page, {})
+      yield* TestHost.settle
+      assert.isDefined(root.query(Locator.text("Dialog is open", { exact: true })))
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
   it.effect("a bound child follows its wrapper into and out of a popup", () =>
     Effect.gen(function*() {
       const Panel = Html.component({

@@ -196,7 +196,6 @@ import * as Schema from "../../Schema.ts"
 import * as Stream from "../../Stream.ts"
 import * as Struct from "../../Struct.ts"
 import * as Html from "../html/Html.ts"
-import { scopeShares } from "../internal/shared.ts"
 import * as Mount from "../Mount.ts"
 import * as UiSchema from "../UiSchema.ts"
 import * as View from "../View.ts"
@@ -216,6 +215,7 @@ import {
 } from "./internal/dom.ts"
 import { popupAttribute, trackKeyboard, TrackKeyboardArgs } from "./internal/drawerKeyboard.ts"
 import { modalOf } from "./internal/modal.ts"
+import * as Popup from "./internal/popup.ts"
 import { clamp } from "./internal/range.ts"
 import {
   axisLockSlop,
@@ -1883,7 +1883,7 @@ export const Drawer = Html.component({
     const active = props.snapPoint ?? props.snapPoints?.[0]
     const expanded = active === 1
     const swipeDismiss = model.dismissed && !open
-    const popupPart = p.part("div", (b) =>
+    const popup = p.part("div", (b) =>
       b
         .attrs({
           [popupAttribute]: drawerId,
@@ -1928,7 +1928,6 @@ export const Drawer = Html.component({
           releases: model.releases,
           area: model.area !== null
         })))
-    const popup = View.shareInPart(popupPart)
 
     const backdrop = p.part("div", (b) =>
       b
@@ -2056,4 +2055,4 @@ export const Drawer = Html.component({
       }
     })
   }
-}).pipe(scopeShares)
+}).pipe(Popup.nests)

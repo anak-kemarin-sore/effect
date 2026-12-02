@@ -20,6 +20,7 @@ describe("Counter", () => {
         .expect(HtmlLocator.role("button", { name: "Resetting" }))
         .toExist()
         .resolve(DelayReset, CounterMessage.CompletedDelayReset())
-        .expect(count).toHaveText("0")
+        .expect(count)
+        .toHaveText("0")
     }))
 })

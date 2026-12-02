@@ -24,10 +24,13 @@ describe("App", () => {
         undefined,
         []
       ])
-      scene.expect(Locator.attr("data-search-layout", "Landing")).toExist()
+      scene.expect(Locator.attr("data-search-layout", "Landing"))
+        .toExist()
         .type(searchBox, "effect")
-        .expect(searchBox).toHaveValue("effect")
-        .expect(Locator.attr("data-search-layout", "Search")).toExist()
+        .expect(searchBox)
+        .toHaveValue("effect")
+        .expect(Locator.attr("data-search-layout", "Search"))
+        .toExist()
         .expectExact(Router.patchSearch(AppRoute, route, { q: "effect" }))
         .resolve(Router.PatchSearch, "navigated")
     }))
@@ -40,18 +43,13 @@ describe("App", () => {
       scene.expect(HtmlLocator.role("status", { name: "Searching domains" }))
         .toExist()
         .loaded("top", searchSample({ label: "effect", ...topRange }))
-        .expect(
-          Locator.text("4 of 556 domains checked · Registration prices in USD")
-        ).toExist()
-        .expect(HtmlLocator.role("heading", { name: "effect.com" })).toExist()
-        .loaded(
-          "ranges",
-          firstPage("effect"),
-          searchSample(firstPage("effect"))
-        )
-        .expect(
-          Locator.text("60 of 556 domains checked · Registration prices in USD")
-        ).toExist()
+        .expect(Locator.text("4 of 556 domains checked · Registration prices in USD"))
+        .toExist()
+        .expect(HtmlLocator.role("heading", { name: "effect.com" }))
+        .toExist()
+        .loaded("ranges", firstPage("effect"), searchSample(firstPage("effect")))
+        .expect(Locator.text("60 of 556 domains checked · Registration prices in USD"))
+        .toExist()
         .expect(Locator.inside(results, Locator.attr("aria-setsize", "556")))
         .toHaveCount(36)
         .expect(Locator.inside(results, Locator.attr("aria-posinset", "1")))
@@ -67,9 +65,8 @@ describe("App", () => {
         undefined,
         []
       ])
-      scene.expect(HtmlLocator.role("alert")).toHaveText(
-        /Enter a domain name using letters, numbers, and hyphens/
-      )
+      scene.expect(HtmlLocator.role("alert"))
+        .toHaveText(/Enter a domain name using letters, numbers, and hyphens/)
         .click(tryAgain)
         .expectExact(HtmlCommand.Focus)
         .resolve(HtmlCommand.Focus, { found: true })
@@ -81,9 +78,8 @@ describe("App", () => {
         route: search("effect")
       })
       scene.loadFailed("top", new SearchUnavailable())
-        .expect(HtmlLocator.role("alert")).toHaveText(
-          /Could not load sample domains\. Please try again\./
-        )
+        .expect(HtmlLocator.role("alert"))
+        .toHaveText(/Could not load sample domains\. Please try again\./)
         .click(tryAgain)
         .expectExact(RetrySearch, HtmlCommand.Focus)
         .resolve(RetrySearch, Component.noop)
@@ -102,16 +98,13 @@ describe("App", () => {
         catalog: true
       }))
         .loaded("top", searchSample({ label: "github", ...topRange }))
-        .loaded(
-          "ranges",
-          { label: "github", ...catalogRange },
-          searchSample({ label: "github", ...catalogRange })
-        )
+        .loaded("ranges", { label: "github", ...catalogRange }, searchSample({ label: "github", ...catalogRange }))
         .expect(
           Locator.text(
             "No domains match your filters. Try another extension or show all domains."
           )
-        ).toExist()
+        )
+        .toExist()
     }))
 
   it.effect("an unknown path renders the 404 page", () =>
@@ -119,9 +112,8 @@ describe("App", () => {
       const scene = yield* HtmlScene.make(AppNoDeps, {
         route: AppRoute.NotFound({ params: { "*": "nope" } })
       })
-      scene.expect(
-        HtmlLocator.role("heading", { name: "404 — Page Not Found" })
-      ).toExist()
+      scene.expect(HtmlLocator.role("heading", { name: "404 — Page Not Found" }))
+        .toExist()
         .expect(HtmlLocator.role("link", { name: "← Back to Domains" }))
         .toExist()
     }))

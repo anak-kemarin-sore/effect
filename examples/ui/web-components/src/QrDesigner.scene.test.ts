@@ -11,10 +11,9 @@ describe("QrDesigner", () => {
       const picker = Locator.tag("hex-color-picker")
       const qrCode = Locator.tag("sl-qr-code")
 
-      scene
-        .fireElement(HexColorPicker, picker, "color-changed", {
-          value: "#1d4ed8"
-        })
+      scene.fireElement(HexColorPicker, picker, "color-changed", {
+        value: "#1d4ed8"
+      })
         .click("Background")
         .fireElement(HexColorPicker, picker, "color-changed", {
           value: "#fef3c7"

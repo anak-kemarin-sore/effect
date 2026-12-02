@@ -25,7 +25,8 @@ describe("Permalink", () => {
           CopySectionLink,
           PermalinkMessage.FinishedCopy({ copied: true })
         )
-        .expect(HtmlLocator.role("status")).toExist()
+        .expect(HtmlLocator.role("status"))
+        .toExist()
         .resolve(ClearFeedback, PermalinkMessage.Cleared())
     }))
 })

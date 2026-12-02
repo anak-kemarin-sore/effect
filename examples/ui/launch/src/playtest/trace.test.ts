@@ -47,9 +47,9 @@ const rowOf = (entry: Entry) => [entry.at, entry.kind, entry.name]
 describe("the Play test figure's traces", () => {
   it("run the lines of the tests in the listings, in order", () => {
     for (const id of ["counter", "signIn", "snake"] as const) {
-      const lines = listings[id].split("\n").map((line) =>
-        line.trim()
-      )
+      const lines = listings[id]
+        .split("\n")
+        .map((line) => line.trim())
         .filter((line) => line.includes("yield*"))
       assert.deepStrictEqual(lines, scenarios[id].sources, id)
       assert.strictEqual(
@@ -201,9 +201,11 @@ describe("the Play test figure's traces", () => {
       // What was typed is in the fields, and the button is on once
       // both are filled.
       const fields = (frame: Frame) =>
-        frame.nodes.filter((node) => node.tag === "input").map((
-          node
-        ) => node.value)
+        frame.nodes
+          .filter((node) => node.tag === "input")
+          .map((
+            node
+          ) => node.value)
       const button = (frame: Frame) =>
         frame.nodes.find((node) => node.tag === "button")?.isDisabled
       assert.deepStrictEqual(
@@ -243,13 +245,16 @@ describe("the Play test figure's traces", () => {
       // The board is one grid of 20 by 20 cells. The snake is three
       // cells long with one apple, and four long once it has eaten.
       const count = (frame: Frame, tone: string) =>
-        frame.nodes.flatMap((node) => node.cells).filter((cell) =>
-          cell === tone
-        ).length
+        frame.nodes
+          .flatMap((node) => node.cells)
+          .filter((cell) => cell === tone)
+          .length
       const board = (frame: Frame) => [
-        frame.nodes.filter((node) => node.columns !== null).map((
-          node
-        ) => [node.columns, node.cells.length]),
+        frame.nodes
+          .filter((node) => node.columns !== null)
+          .map((
+            node
+          ) => [node.columns, node.cells.length]),
         count(frame, "strong"),
         count(frame, "medium"),
         count(frame, "accent")

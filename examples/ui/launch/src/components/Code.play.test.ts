@@ -35,7 +35,9 @@ const Page = Html.component({
   view: (h) =>
     h.main.children(
       h.props.files.map((snippet) =>
-        h.section.key(snippet.id).attr("aria-label", snippet.id)
+        h.section
+          .key(snippet.id)
+          .attr("aria-label", snippet.id)
           .children(Code(h, snippet))
       )
     )

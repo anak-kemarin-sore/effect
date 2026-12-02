@@ -37,10 +37,14 @@ describe("CanvasArt", () => {
     Effect.gen(function*() {
       const scene = yield* HtmlScene.make(CanvasArt, {})
       scene.expectMount(paint([]))
-        .expect(HtmlLocator.role("heading", { name: "Canvas Art" })).toExist()
-        .expect(Locator.text("Click the canvas to spawn a ball.")).toExist()
-        .expect(HtmlLocator.role("button", { name: "Pause" })).toExist()
-        .expect(Locator.text("0 balls")).toExist()
+        .expect(HtmlLocator.role("heading", { name: "Canvas Art" }))
+        .toExist()
+        .expect(Locator.text("Click the canvas to spawn a ball."))
+        .toExist()
+        .expect(HtmlLocator.role("button", { name: "Pause" }))
+        .toExist()
+        .expect(Locator.text("0 balls"))
+        .toExist()
         .mounted(Canvas.Paint, {
           ...press,
           event: "pointerdown",
@@ -58,7 +62,8 @@ describe("CanvasArt", () => {
             color: "#ff2d55"
           })
         )
-        .expect(Locator.text("1 balls")).toExist()
+        .expect(Locator.text("1 balls"))
+        .toExist()
         .expectMount(
           paint([
             Canvas.Circle({ x: 100, y: 100, radius: 10, fill: "#ff2d55" })
@@ -71,9 +76,11 @@ describe("CanvasArt", () => {
           ])
         )
         .click(HtmlLocator.role("button", { name: "Pause" }))
-        .expect(HtmlLocator.role("button", { name: "Play" })).toExist()
+        .expect(HtmlLocator.role("button", { name: "Play" }))
+        .toExist()
         .click(HtmlLocator.role("button", { name: "Clear" }))
         .expectMount(paint([]))
-        .expect(Locator.text("0 balls")).toExist()
+        .expect(Locator.text("0 balls"))
+        .toExist()
     }))
 })

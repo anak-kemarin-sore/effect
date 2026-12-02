@@ -28,9 +28,10 @@ const Alone = Html.component({
   view: (h) =>
     h.main.children(
       (["first", "second"] as const).map((id) =>
-        h.section.key(id).attr("aria-label", id).children(
-          Code(h, file(id), { preview })
-        )
+        h.section
+          .key(id)
+          .attr("aria-label", id)
+          .children(Code(h, file(id), { preview }))
       )
     )
 })

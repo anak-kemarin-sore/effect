@@ -30,21 +30,26 @@ const fetched = (
       >
     }
   }
-) => play.root.fetches().map((fetch) => fetch.logKey)
+) =>
+  play.root
+    .fetches()
+    .map((fetch) => fetch.logKey)
 
 const TwoPosts = Html.component({
   name: "TwoPosts",
   model: Schema.Null,
   message: Schema.Never
-}).make({
-  init: () => null,
-  update: ($) => $.model,
-  view: (h) =>
-    h.div.children(
-      Posts(h, { key: "first" }),
-      Posts(h, { key: "second" })
-    )
-}).pipe(Component.provide(PostsApi.layer))
+})
+  .make({
+    init: () => null,
+    update: ($) => $.model,
+    view: (h) =>
+      h.div.children(
+        Posts(h, { key: "first" }),
+        Posts(h, { key: "second" })
+      )
+  })
+  .pipe(Component.provide(PostsApi.layer))
 
 it.layer(TestHost.layer(), { buildPerTest: true })(
   "Effect UI posts",

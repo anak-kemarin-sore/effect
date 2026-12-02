@@ -307,8 +307,27 @@ export const sharedGiven = new WeakMap<
 // The owners above a point in the story's view, nearest last: their values as the readers there see them.
 type Owners = ReadonlyMap<Component.SharedKey.Any, unknown>
 const noOwners: Owners = new Map()
+type OwnerEntry = readonly [Component.SharedKey.Any, unknown]
+// Scoped owners by path: readers see one only below the elements its marked parts decorate.
+type Scoped = Map<string, OwnerEntry>
 
-/** The owners the readers below `component` see: `owners`, and `component` nearest when it's an owner. */
+/** An owner's key and its value as the readers below it see it. */
+const ownerEntry = (
+  given: Owners | undefined,
+  owners: Owners,
+  definition: Component.Definition.Any,
+  model: unknown,
+  props: unknown,
+  collected?: ReadonlyArray<unknown>
+): OwnerEntry => [
+  sharedReads.keyOf(definition),
+  sharedReads.ownerValue(definition, model, props, sharedLookup(given, owners), collected)
+]
+
+/**
+ * The owners the readers below `component` see: `owners`, and `component` nearest when it's an owner
+ * whose shared state isn't scoped to its parts.
+ */
 const ownersBelow = (
   given: Owners | undefined,
   owners: Owners,
@@ -318,18 +337,9 @@ const ownersBelow = (
   collected?: ReadonlyArray<unknown>
 ): Owners => {
   const definition = component.definition
-  return definition.shares === undefined
+  return definition.shares === undefined || sharedReads.isScopedOwner(definition)
     ? owners
-    : new Map(owners).set(
-      sharedReads.keyOf(definition),
-      sharedReads.ownerValue(
-        definition,
-        model,
-        props,
-        sharedLookup(given, owners),
-        collected
-      )
-    )
+    : new Map(owners).set(...ownerEntry(given, owners, definition, model, props, collected))
 }
 
 /**
@@ -570,7 +580,7 @@ const delivered = (
 const scopedBelow = (
   owners: Owners,
   layers: ReadonlyArray<View.Owned> | undefined,
-  scoped: ReadonlyMap<string, readonly [Component.SharedKey.Any, unknown]>
+  scoped: Scoped
 ): Owners => {
   if (layers === undefined || layers.length === 0 || scoped.size === 0) return owners
   let next: Map<Component.SharedKey.Any, unknown> | undefined
@@ -592,9 +602,8 @@ const expandRoot = <Msg>(
   root: Owners,
   status: ReadonlyMap<string, SlotResult> | undefined,
   slotStatus: SlotResult | undefined,
-  initialScoped?: Map<string, readonly [Component.SharedKey.Any, unknown]>
+  scoped: Scoped
 ): View.Node<Msg, any> => {
-  const scoped = initialScoped ?? new Map<string, readonly [Component.SharedKey.Any, unknown]>()
   const replaced: Array<View.Child<any, any>> = []
   const placed: Array<Occurrence> = []
   // As the runtime does: two children at one path fail the view or the closure that holds them, and the
@@ -717,30 +726,15 @@ const expandRoot = <Msg>(
         const paths = checkChildPaths(childPath, tree)
         if (own) written.push(paths)
         // An owner expanded here is the nearest one for the readers in its closure.
-        let nextOwners: Owners
-        if (
-          component.definition.shares !== undefined &&
-          sharedReads.isScopedOwner(component.definition)
-        ) {
-          scoped.set(childPath, [
-            sharedReads.keyOf(component.definition),
-            sharedReads.ownerValue(
-              component.definition,
-              model,
-              node.props,
-              sharedLookup(shared, owners)
-            )
-          ])
-          nextOwners = owners
-        } else {
-          nextOwners = ownersBelow(shared, owners, component, model, node.props)
+        if (sharedReads.isScopedOwner(component.definition)) {
+          scoped.set(childPath, ownerEntry(shared, owners, component.definition, model, node.props))
         }
         const inner = expand(
           tree,
           childPath,
           depth + 1,
           own,
-          nextOwners,
+          ownersBelow(shared, owners, component, model, node.props),
           (label) => checkChildPaths(label, tree),
           reads
         )
@@ -910,33 +904,13 @@ export const expandedView = (
   fields: Fields<any, any, any, any>
 ): View.Node<any, any> => {
   const definition = fields.component.definition
-  const scopedOwner = definition.shares !== undefined &&
-    sharedReads.isScopedOwner(definition)
-  const rootOwners = scopedOwner
-    ? noOwners
-    : ownersBelow(
-      fields.shared,
-      noOwners,
-      fields.component,
-      fields.model,
-      fields.props,
-      fields.collected
-    )
-  const initialScoped = scopedOwner
-    ? new Map([[
+  const scoped: Scoped = new Map()
+  if (sharedReads.isScopedOwner(definition)) {
+    scoped.set(
       "/" + definition.name,
-      [
-        sharedReads.keyOf(definition),
-        sharedReads.ownerValue(
-          definition,
-          fields.model,
-          fields.props,
-          rootShared(fields.shared),
-          fields.collected
-        )
-      ] as const
-    ]])
-    : undefined
+      ownerEntry(fields.shared, noOwners, definition, fields.model, fields.props, fields.collected)
+    )
+  }
   return expandRoot(
     viewOfFields(
       fields,
@@ -948,10 +922,17 @@ export const expandedView = (
     fields.childModels,
     storySlots.get(fields.component),
     fields.shared,
-    rootOwners,
+    ownersBelow(
+      fields.shared,
+      noOwners,
+      fields.component,
+      fields.model,
+      fields.props,
+      fields.collected
+    ),
     fields.childStatus,
     fields.slotStatus,
-    initialScoped
+    scoped
   )
 }
 
@@ -2598,9 +2579,7 @@ export const rootParts = <Props, Parts>(
           shared: sharedLookup(shared, owners)
         }),
         at,
-        sharedReads.isScopedOwner(owned.definition)
-          ? owners
-          : ownersBelow(shared, owners, owned, ownedModel, child.props)
+        ownersBelow(shared, owners, owned, ownedModel, child.props)
       )
       value = value.parts(parts)
       owner = inner
@@ -2617,9 +2596,7 @@ export const rootParts = <Props, Parts>(
       collected
     }),
     owner,
-    sharedReads.isScopedOwner(component.definition)
-      ? noOwners
-      : ownersBelow(shared, noOwners, component, model, props, collected)
+    ownersBelow(shared, noOwners, component, model, props, collected)
   )[0] as Parts
 }
 

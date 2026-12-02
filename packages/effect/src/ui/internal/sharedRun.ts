@@ -57,9 +57,6 @@ const sharedOf = (tree: Kernel.Tree): Shared => {
         if (!drawn || bindAll(reader)) report(reader)
       }
     }
-    tree.rebind = (inst) => {
-      if (inst.reading !== undefined) rebind(inst)
-    }
   }
   return shared
 }
@@ -102,13 +99,9 @@ const above = (
   inst: Inst,
   test: (owner: Inst) => boolean
 ): Inst | undefined => {
-  const owners = sharedOf(inst.tree).owners
+  // A scoped owner is above only the elements its marked parts decorate.
   for (let at = inst.scope; at !== undefined; at = at.prev) {
-    const owner = at.owner
-    if (
-      !owner.closed && owners.has(owner) &&
-      isScopedOwner(definitionOf(owner)) && test(owner)
-    ) return owner
+    if (!at.owner.closed && test(at.owner)) return at.owner
   }
   let found: Inst | undefined
   const paths = [inst.path]
@@ -116,11 +109,10 @@ const above = (
     if (at.under !== undefined) paths.push(at.under + "/")
   }
   if (inst.under !== undefined) paths.push(inst.under + "/")
-  for (const owner of owners) {
+  for (const owner of sharedOf(inst.tree).owners) {
     const prefix = owner.path + "/"
     if (
-      !owner.closed && !isScopedOwner(definitionOf(owner)) &&
-      paths.some((path) => path.startsWith(prefix)) &&
+      !owner.closed && paths.some((path) => path.startsWith(prefix)) &&
       test(owner) &&
       (found === undefined || owner.path.length > found.path.length)
     ) found = owner
@@ -203,7 +195,7 @@ export const first = (inst: Inst): void => {
       held: saved?.held ?? false
     }
     inst.owning = owning
-    sharedOf(inst.tree).owners.add(inst)
+    if (!isScopedOwner(definition)) sharedOf(inst.tree).owners.add(inst)
     refresh(inst, undefined)
     if (saved?.collected !== undefined && !saved.held) due(inst)
   }

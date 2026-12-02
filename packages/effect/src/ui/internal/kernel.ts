@@ -332,7 +332,6 @@ export interface Tree {
     | undefined
   transitions?: Transitions | undefined
   shared?: unknown
-  rebind?: ((inst: Instance) => void) | undefined
   drew?: boolean | undefined
   holds?:
     | ((child: Instance, inst: Instance, view: View.Child<any, any>) => boolean)
@@ -386,7 +385,7 @@ export class Instance {
   declare readonly parent: Instance | undefined
   declare readonly at: Rec | undefined
   declare under: string | undefined
-  declare scope: Scope | undefined
+  declare readonly scope: Scope | undefined
   declare readonly depth: number
   declare props: unknown
   declare env: Env
@@ -515,65 +514,6 @@ const sameScopes = (
     if (a![i]!.owner !== b![j]!.owner) return false
     i++
     j++
-  }
-}
-
-const sameScopeChain = (
-  a: Scope | undefined,
-  b: Scope | undefined
-): boolean => {
-  while (a !== b) {
-    if (a === undefined || b === undefined || a.owner !== b.owner) return false
-    a = a.prev
-    b = b.prev
-  }
-  return true
-}
-
-const rebindInst = (
-  child: Instance,
-  current: Scope | undefined
-): void => {
-  if (child.closed || sameScopeChain(child.scope, current)) return
-  child.scope = current
-  child.tree.rebind?.(child)
-  if (child.rendered !== undefined) {
-    rebindRecs([child.rendered], current)
-  }
-  if (child.placed !== undefined) {
-    for (const placed of child.placed.values()) {
-      if (placed.rec.kids !== undefined) {
-        rebindRecs(placed.rec.kids, current)
-      }
-    }
-  }
-  if (child.bound !== undefined) {
-    for (const entry of child.bound.entries.values()) {
-      if (entry.inst !== undefined) rebindInst(entry.inst, current)
-    }
-  }
-}
-
-const rebindRecs = (
-  recs: ReadonlyArray<Rec>,
-  current: Scope | undefined
-): void => {
-  for (let index = 0; index < recs.length; index++) {
-    const rec = recs[index]!
-    const view = rec.v
-    if (view._tag === "Element") {
-      if (rec.kids !== undefined) {
-        rebindRecs(rec.kids, pushScopes(current, view.owned))
-      }
-    } else if (view._tag === "Child") {
-      if (view.bound !== undefined) continue
-      if (rec.kids !== undefined) {
-        if (heldScopes.has(rec)) heldScopes.set(rec, current)
-        rebindRecs(rec.kids, current)
-      } else {
-        rebindInst(rec.inst, current)
-      }
-    }
   }
 }
 
@@ -1546,7 +1486,7 @@ export const mountChild = (owner: Instance, rec: Rec, parent?: unknown): void =>
   born.push(owner, rec)
   if (dev && held === undefined) noteMounted(child)
   if (held !== undefined) {
-    heldScopes.set(rec, scope)
+    if (scope !== owner.scope) heldScopes.set(rec, scope)
     rec.kids = [held]
   } else if (start(child, parent) === undefined) {
     rec.kids = [stand(child, child.failure!, parent)]
@@ -1565,7 +1505,7 @@ export const settle = (
   const outer = slot
   const outerScope = scope
   slot = at
-  scope = heldScopes.has(rec) ? heldScopes.get(rec) : owner.scope
+  scope = heldScopes.get(rec) ?? owner.scope
   heldScopes.delete(rec)
   try {
     if (
@@ -1718,13 +1658,10 @@ export const create = (
         kids = new Array(views.length)
         const outerScope = scope
         scope = pushScopes(outerScope, view.owned)
-        try {
-          for (let index = 0; index < views.length; index++) {
-            place(host, node, kids[index] = create(inst, views[index]!, node), null)
-          }
-        } finally {
-          scope = outerScope
+        for (let index = 0; index < views.length; index++) {
+          place(host, node, kids[index] = create(inst, views[index]!, node), null)
         }
+        scope = outerScope
       }
       if (view.props !== View.noFields) setProps(host, node, view.props)
       host.made?.(node, inst)
@@ -1792,7 +1729,7 @@ export const pairs = (
   switch (old._tag) {
     case "Element":
       return view._tag === "Element" && old.tag === view.tag &&
-        old.elementKey === view.elementKey
+        old.elementKey === view.elementKey && sameScopes(old.owned, view.owned)
     case "Text":
       return view._tag === "Text"
     case "Child":
@@ -2002,45 +1939,38 @@ const patchElement = (
   const olds = rec.kids
   if (dev && views.length > 1) checkKeys(inst.path, views)
   const outerScope = scope
-  const scopeChanged = !sameScopes(prev.owned, view.owned)
   scope = pushScopes(outerScope, view.owned)
-  try {
-    if (olds === undefined) {
-      if (views.length > 0) {
-        const kids: Array<Rec> = new Array(views.length)
-        for (let index = 0; index < views.length; index++) {
-          place(host, node, kids[index] = create(inst, views[index]!, node), null)
-        }
-        rec.kids = kids
+  if (olds === undefined) {
+    if (views.length > 0) {
+      const kids: Array<Rec> = new Array(views.length)
+      for (let index = 0; index < views.length; index++) {
+        place(host, node, kids[index] = create(inst, views[index]!, node), null)
       }
-    } else if (views.length === 0) {
-      const from = kept
-      for (let index = 0; index < olds.length; index++) {
-        release(inst, olds[index]!)
-      }
-      if (host.clear !== undefined && kept === from) host.clear(node)
-      else {for (let index = 0; index < olds.length; index++) {
-          unplace(host, node, olds[index]!)
-        }}
-      rec.kids = undefined
-    } else if (views.length === 1 && olds.length === 1) {
-      const old = olds[0]!
-      const next = views[0]!
-      if (next._tag === "Text" && old.v._tag === "Text") {
-        if (old.v.text !== next.text) host.setText(old.node, next.text)
-        old.v = next
-      } else if (
-        next._tag === "Element" && old.v !== next && pairs(old.v, next)
-      ) {
-        patchElement(inst, old, old.v as View.Element<any, any>, next)
-      } else olds[0] = patch(inst, old, next)
-    } else rec.kids = patchList(inst, node, olds, views, null, true)
-    if (scopeChanged && rec.kids !== undefined) {
-      rebindRecs(rec.kids, scope)
+      rec.kids = kids
     }
-  } finally {
-    scope = outerScope
-  }
+  } else if (views.length === 0) {
+    const from = kept
+    for (let index = 0; index < olds.length; index++) {
+      release(inst, olds[index]!)
+    }
+    if (host.clear !== undefined && kept === from) host.clear(node)
+    else {for (let index = 0; index < olds.length; index++) {
+        unplace(host, node, olds[index]!)
+      }}
+    rec.kids = undefined
+  } else if (views.length === 1 && olds.length === 1) {
+    const old = olds[0]!
+    const next = views[0]!
+    if (next._tag === "Text" && old.v._tag === "Text") {
+      if (old.v.text !== next.text) host.setText(old.node, next.text)
+      old.v = next
+    } else if (
+      next._tag === "Element" && old.v !== next && pairs(old.v, next)
+    ) {
+      patchElement(inst, old, old.v as View.Element<any, any>, next)
+    } else olds[0] = patch(inst, old, next)
+  } else rec.kids = patchList(inst, node, olds, views, null, true)
+  scope = outerScope
   // After the children, so a select's value wins over its options'.
   if (
     prev.props !== view.props ||

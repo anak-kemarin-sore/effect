@@ -2,4 +2,4 @@
 "effect": patch
 ---
 
-Scope `Dialog` and `Drawer` nesting and open-descendant reporting to the enclosing popup subtree so modals rendered beside a closed or open popup keep their backdrop and top-level nesting state.
+Fix `Dialog` and `Drawer` modals rendered beside another popup losing their backdrop. These modals now remain top-level whether the other popup is open or closed.

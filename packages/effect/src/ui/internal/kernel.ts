@@ -530,7 +530,7 @@ const sameScopeChain = (
   return true
 }
 
-// Moves a kept subtree under a new scope, so its readers find the owners above it now.
+// Update shared reads without remounting the subtree.
 const rebindInst = (inst: Instance, current: Scope | undefined): void => {
   if (inst.closed || sameScopeChain(inst.scope, current)) return
   inst.scope = current
@@ -555,7 +555,7 @@ const rebindRecs = (recs: ReadonlyArray<Rec>, current: Scope | undefined): void 
     if (view._tag === "Element") {
       if (rec.kids !== undefined) rebindRecs(rec.kids, pushScopes(current, view.owned))
     } else if (view._tag === "Child" && view.bound === undefined) {
-      // A child with kids is held: it takes its scope when it settles.
+      // Held children take their scope when they settle.
       if (rec.kids !== undefined) {
         heldScopes.set(rec, current)
         rebindRecs(rec.kids, current)

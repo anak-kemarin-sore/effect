@@ -29,8 +29,7 @@ export interface Read {
 const scopedOwners = new WeakSet<Component.Definition.Any>()
 
 /**
- * Marks an owner whose shared state is scoped to parts decorated with
- * `View.shareInPart`, rather than its whole `view` closure.
+ * Restricts an owner's shared state to subtrees marked by `View.shareInPart`.
  *
  * @internal
  */

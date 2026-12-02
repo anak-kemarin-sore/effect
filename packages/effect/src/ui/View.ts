@@ -187,7 +187,7 @@ export interface Owned {
   readonly mount: Mount<any> | undefined
   readonly tokens: Readonly<Record<string, string>>
   /**
-   * Whether this part scopes its owner's shared state to elements below it.
+   * Marks the decorated element as a shared-state boundary for this owner.
    *
    * @internal
    */
@@ -1100,8 +1100,7 @@ export const wrapPart = <
 >(_part: P, wrapper: F): F & Pick<P, "~R"> => wrapper
 
 /**
- * Marks a part as the boundary of its owner's shared state: only readers
- * below an element this part decorates see the owner.
+ * Makes the owner's shared state visible to readers below the decorated element.
  *
  * @internal
  */

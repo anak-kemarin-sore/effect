@@ -100,7 +100,7 @@ const above = (
   inst: Inst,
   test: (owner: Inst) => boolean
 ): Inst | undefined => {
-  // A scoped owner is above only the elements its marked parts decorate.
+  // Part scope takes precedence over component ancestry.
   for (let at = inst.scope; at !== undefined; at = at.prev) {
     if (!at.owner.closed && test(at.owner)) return at.owner
   }

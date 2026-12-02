@@ -308,10 +308,9 @@ export const sharedGiven = new WeakMap<
 type Owners = ReadonlyMap<Component.SharedKey.Any, unknown>
 const noOwners: Owners = new Map()
 type OwnerEntry = readonly [Component.SharedKey.Any, unknown]
-// Scoped owners by path: readers see one only below the elements its marked parts decorate.
+// Indexed by owner path; exposed to readers below marked elements.
 type Scoped = Map<string, OwnerEntry>
 
-/** An owner's key and its value as the readers below it see it. */
 const ownerEntry = (
   given: Owners | undefined,
   owners: Owners,
@@ -324,10 +323,6 @@ const ownerEntry = (
   sharedReads.ownerValue(definition, model, props, sharedLookup(given, owners), collected)
 ]
 
-/**
- * The owners the readers below `component` see: `owners`, and `component` nearest when it's an owner
- * whose shared state isn't scoped to its parts.
- */
 const ownersBelow = (
   given: Owners | undefined,
   owners: Owners,
@@ -725,7 +720,6 @@ const expandRoot = <Msg>(
         const tree = View.toNode(childOf.expand(parts, node.view))
         const paths = checkChildPaths(childPath, tree)
         if (own) written.push(paths)
-        // An owner expanded here is the nearest one for the readers in its closure.
         if (sharedReads.isScopedOwner(component.definition)) {
           scoped.set(childPath, ownerEntry(shared, owners, component.definition, model, node.props))
         }

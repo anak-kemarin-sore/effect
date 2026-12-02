@@ -98,30 +98,29 @@ const within = (inst: Inst, top: Inst): boolean => {
   return false
 }
 
-const inScope = (inst: Inst, owner: Inst): boolean => {
-  for (let at = inst.scope; at !== undefined; at = at.prev) {
-    if (at.owner === owner) return true
-  }
-  return false
-}
-
 const above = (
   inst: Inst,
   test: (owner: Inst) => boolean
 ): Inst | undefined => {
+  const owners = sharedOf(inst.tree).owners
+  for (let at = inst.scope; at !== undefined; at = at.prev) {
+    const owner = at.owner
+    if (
+      !owner.closed && owners.has(owner) &&
+      isScopedOwner(definitionOf(owner)) && test(owner)
+    ) return owner
+  }
   let found: Inst | undefined
   const paths = [inst.path]
   for (let at = inst.parent; at !== undefined; at = at.parent) {
     if (at.under !== undefined) paths.push(at.under + "/")
   }
   if (inst.under !== undefined) paths.push(inst.under + "/")
-  for (const owner of sharedOf(inst.tree).owners) {
+  for (const owner of owners) {
     const prefix = owner.path + "/"
     if (
-      !owner.closed &&
-      (isScopedOwner(definitionOf(owner))
-        ? inScope(inst, owner)
-        : paths.some((path) => path.startsWith(prefix))) &&
+      !owner.closed && !isScopedOwner(definitionOf(owner)) &&
+      paths.some((path) => path.startsWith(prefix)) &&
       test(owner) &&
       (found === undefined || owner.path.length > found.path.length)
     ) found = owner

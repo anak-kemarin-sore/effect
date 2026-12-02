@@ -1736,7 +1736,7 @@ const dialogPropsOf = Struct.omit([
  * @category components
  * @since 4.2.0
  */
-export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
+export const Drawer = Html.component({
   name: "Drawer",
   props: DrawerProps,
   model: DrawerModel,
@@ -1761,11 +1761,14 @@ export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
     parent: {
       owner: "self",
       optional: true,
-      report: (model, props) => ({
-        count: props.open ? 1 + model.nestedOpen : 0,
-        swiping: model.swiping || model.nestedSwiping,
-        height: props.open ? frontmostOf(model) : 0
-      })
+      report: (model, props) =>
+        props.nested === false
+          ? { count: 0, swiping: false, height: 0 }
+          : {
+            count: props.open ? 1 + model.nestedOpen : 0,
+            swiping: model.swiping || model.nestedSwiping,
+            height: props.open ? frontmostOf(model) : 0
+          }
     },
     provider: {
       owner: DrawerProvider,
@@ -1872,7 +1875,7 @@ export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
       drawerId,
       open,
       rest,
-      indent: p.reads.parent !== undefined
+      indent: p.reads.parent !== undefined && props.nested !== false
         ? null
         : p.reads.provider?.indent ?? null
     }
@@ -1880,7 +1883,7 @@ export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
     const active = props.snapPoint ?? props.snapPoints?.[0]
     const expanded = active === 1
     const swipeDismiss = model.dismissed && !open
-    const popup = View.shareInPart(p.part("div", (b) =>
+    const popupPart = p.part("div", (b) =>
       b
         .attrs({
           [popupAttribute]: drawerId,
@@ -1924,7 +1927,8 @@ export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
           dismissed: model.dismissed,
           releases: model.releases,
           area: model.area !== null
-        }))))
+        })))
+    const popup = View.shareInPart(popupPart)
 
     const backdrop = p.part("div", (b) =>
       b
@@ -2052,4 +2056,4 @@ export const Drawer = /*#__PURE__*/ scopeShares(Html.component({
       }
     })
   }
-}))
+}).pipe(scopeShares)

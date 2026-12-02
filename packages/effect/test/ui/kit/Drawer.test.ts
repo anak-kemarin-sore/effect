@@ -626,4 +626,48 @@ describe("a Drawer among Dialogs", () => {
         }
       }
     }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("a child drawer with nested: false does not count as nested in its parent drawer", () =>
+    Effect.gen(function*() {
+      const Page = Html.component({
+        name: "DrawerOptOut",
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          Drawer(h, {
+            key: "outer",
+            props: { open: true },
+            view: (outer) =>
+              h.div(
+                outer.portal(h.div)?.children(
+                  outer.popup(h.div.class("outer-drawer")).children(
+                    Drawer(h, {
+                      key: "inner",
+                      props: { open: true, nested: false },
+                      view: (inner) =>
+                        h.div(
+                          inner.portal(h.div)?.children(
+                            inner.backdrop(h.div.class("inner-backdrop")),
+                            inner.popup(h.div.class("inner-drawer")).children("Inner")
+                          )
+                        )
+                    })
+                  )
+                )
+              )
+          })
+      })
+      const root = yield* TestHost.mount(Page, {})
+      yield* TestHost.settle
+      const outer = root.get(Locator.attr("class", "outer-drawer"))
+      assert.isUndefined(outer.attrs?.["data-nested-dialog-open"])
+      assert.isUndefined(outer.attrs?.["data-nested-drawer-open"])
+      assert.include(outer.attrs?.style, "--nested-dialogs:0")
+      assert.include(outer.attrs?.style, "--nested-drawers:0")
+      assert.isUndefined(root.get(Locator.attr("class", "inner-drawer")).attrs?.["data-nested"])
+      assert.isDefined(root.query(Locator.attr("class", "inner-backdrop")))
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
 })

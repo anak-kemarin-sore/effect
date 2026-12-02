@@ -1302,7 +1302,7 @@ export const DialogTrigger = <Msg, R = never>(
  * @category components
  * @since 4.2.0
  */
-export const Dialog = /*#__PURE__*/ scopeShares(Html.component({
+export const Dialog = Html.component({
   name: "Dialog",
   props: DialogProps,
   model: DialogModel,
@@ -1526,7 +1526,7 @@ export const Dialog = /*#__PURE__*/ scopeShares(Html.component({
               withStyle(node.elementAttrs.style, passThrough)
             )
         ))
-    const popup = View.shareInPart(p.part("div", (b) => {
+    const popupPart = p.part("div", (b) => {
       const part = nesting(b)
         .attrs({
           id: popupId,
@@ -1553,7 +1553,8 @@ export const Dialog = /*#__PURE__*/ scopeShares(Html.component({
         )
       // Keeps a click inside from reaching a backdrop drawn around the popup.
       return model.mounted ? part : part.on("click", () => undefined)
-    }))
+    })
+    const popup = View.shareInPart(popupPart)
 
     const titlePart = p.part(
       ["h1", "h2", "h3", "h4", "h5", "h6"],
@@ -1618,4 +1619,4 @@ export const Dialog = /*#__PURE__*/ scopeShares(Html.component({
       finalFocus
     }
   }
-}))
+}).pipe(scopeShares)

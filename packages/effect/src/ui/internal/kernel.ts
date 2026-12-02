@@ -530,6 +530,30 @@ const sameScopeChain = (
   return true
 }
 
+const rebindInst = (
+  child: Instance,
+  current: Scope | undefined
+): void => {
+  if (child.closed || sameScopeChain(child.scope, current)) return
+  child.scope = current
+  child.tree.rebind?.(child)
+  if (child.rendered !== undefined) {
+    rebindRecs([child.rendered], current)
+  }
+  if (child.placed !== undefined) {
+    for (const placed of child.placed.values()) {
+      if (placed.rec.kids !== undefined) {
+        rebindRecs(placed.rec.kids, current)
+      }
+    }
+  }
+  if (child.bound !== undefined) {
+    for (const entry of child.bound.entries.values()) {
+      if (entry.inst !== undefined) rebindInst(entry.inst, current)
+    }
+  }
+}
+
 const rebindRecs = (
   recs: ReadonlyArray<Rec>,
   current: Scope | undefined
@@ -547,21 +571,7 @@ const rebindRecs = (
         if (heldScopes.has(rec)) heldScopes.set(rec, current)
         rebindRecs(rec.kids, current)
       } else {
-        const child = rec.inst
-        if (!child.closed && !sameScopeChain(child.scope, current)) {
-          child.scope = current
-          child.tree.rebind?.(child)
-          if (child.rendered !== undefined) {
-            rebindRecs([child.rendered], current)
-          }
-          if (child.placed !== undefined) {
-            for (const placed of child.placed.values()) {
-              if (placed.rec.kids !== undefined) {
-                rebindRecs(placed.rec.kids, current)
-              }
-            }
-          }
-        }
+        rebindInst(rec.inst, current)
       }
     }
   }

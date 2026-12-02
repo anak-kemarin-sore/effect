@@ -1,6 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import { Effect, Schema } from "effect"
-import { type Component, type Mount, UiSchema, View } from "effect/ui"
+import { Component, type Mount, UiSchema, View } from "effect/ui"
 import { Html, HtmlServer } from "effect/ui/html"
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing"
 import { Dialog, type DialogEvents, type DialogProps, DialogTrigger, PreviewCard } from "effect/ui/kit"
@@ -643,6 +643,138 @@ describe("nested dialogs", () => {
           assert.strictEqual(middle.attrs?.style, "--nested-dialogs:0")
         }
       }
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("prefers the innermost enclosing popup over component definition order", () =>
+    Effect.gen(function*() {
+      const Page = Html.component({
+        name: "ReversedPopupOrder",
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          Dialog(h, {
+            key: "a",
+            props: { open: true },
+            view: (a) =>
+              Dialog(h, {
+                key: "b",
+                props: { open: true },
+                view: (b) =>
+                  h.div(
+                    b.portal(h.div)?.children(
+                      b.popup(h.div.class("popup-b")).children(
+                        a.portal(h.div)?.children(
+                          a.popup(h.div.class("popup-a")).children(
+                            Dialog(h, {
+                              key: "child",
+                              props: { open: true },
+                              view: (child) =>
+                                h.div(
+                                  child.portal(h.div)?.children(
+                                    child.backdrop(h.div.class("child-backdrop")),
+                                    child.popup(h.div.class("popup-child")).children("Child")
+                                  )
+                                )
+                            })
+                          )
+                        )
+                      )
+                    )
+                  )
+              })
+          })
+      })
+      const root = yield* TestHost.mount(Page, {})
+      yield* TestHost.settle
+      assert.strictEqual(root.get(Locator.attr("class", "popup-child")).attrs?.["data-nested"], "")
+      assert.isUndefined(root.query(Locator.attr("class", "child-backdrop")))
+      assert.deepInclude(root.get(Locator.attr("class", "popup-a")).attrs, {
+        "data-nested-dialog-open": "",
+        style: "--nested-dialogs:1"
+      })
+      assert.isUndefined(root.get(Locator.attr("class", "popup-b")).attrs?.["data-nested-dialog-open"])
+      assert.strictEqual(root.get(Locator.attr("class", "popup-b")).attrs?.style, "--nested-dialogs:0")
+    }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
+
+  it.effect("propagates popup scope changes to bound children, including ones placed later", () =>
+    Effect.gen(function*() {
+      const Panel = Html.component({
+        name: "BoundDialogPanel",
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          Dialog(h, {
+            key: "panel-dialog",
+            props: { open: true },
+            view: (dialog) =>
+              h.div(
+                dialog.portal(h.div)?.children(
+                  dialog.backdrop(h.div.class("panel-backdrop")),
+                  dialog.popup(h.div.class("panel-popup")).children("Panel")
+                )
+              )
+          })
+      })
+      const Host = Html.component({
+        name: "BoundDialogHost",
+        props: Schema.Struct({ placed: Schema.Boolean }),
+        model: Schema.Null,
+        message: Schema.Never,
+        children: () => ({ panel: Component.child(Panel, {}) })
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) => h.div(h.props.placed ? h.children.panel() : null)
+      })
+      const Page = Html.component({
+        name: "BoundDialogPage",
+        props: Schema.Struct({ inPopup: Schema.Boolean, placed: Schema.Boolean }),
+        model: Schema.Null,
+        message: Schema.Never
+      }).make({
+        init: () => null,
+        update: ($) => $.model,
+        view: (h) =>
+          Dialog(h, {
+            key: "outer",
+            props: { open: true },
+            view: (outer) => {
+              const box = h.div.class("wrapper").children(Host(h, { props: { placed: h.props.placed } }))
+              return h.div(
+                outer.portal(h.div)?.children(
+                  h.props.inPopup ? outer.popup(box) : box
+                )
+              )
+            }
+          })
+      })
+      const root = yield* TestHost.mount(Page, { inPopup: false, placed: false })
+      yield* TestHost.settle
+      // Toggle into popup while bound panel is unplaced, then place it later.
+      root.setProps({ inPopup: true, placed: false })
+      yield* TestHost.settle
+      root.setProps({ inPopup: true, placed: true })
+      yield* TestHost.settle
+      assert.strictEqual(root.get(Locator.attr("class", "panel-popup")).attrs?.["data-nested"], "")
+      assert.isUndefined(root.query(Locator.attr("class", "panel-backdrop")))
+      assert.strictEqual(root.get(Locator.attr("class", "wrapper")).attrs?.style, "--nested-dialogs:1")
+      // Toggle out of popup while placed: bound panel loses nested state and regains backdrop.
+      root.setProps({ inPopup: false, placed: true })
+      yield* TestHost.settle
+      assert.isUndefined(root.get(Locator.attr("class", "panel-popup")).attrs?.["data-nested"])
+      assert.isDefined(root.query(Locator.attr("class", "panel-backdrop")))
+      // Toggle back into popup while placed.
+      root.setProps({ inPopup: true, placed: true })
+      yield* TestHost.settle
+      assert.strictEqual(root.get(Locator.attr("class", "panel-popup")).attrs?.["data-nested"], "")
+      assert.isUndefined(root.query(Locator.attr("class", "panel-backdrop")))
+      assert.strictEqual(root.get(Locator.attr("class", "wrapper")).attrs?.style, "--nested-dialogs:1")
     }).pipe(Effect.scoped, Effect.provide(TestHost.layer())))
 })
 
